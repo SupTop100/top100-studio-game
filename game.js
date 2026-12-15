@@ -152,7 +152,7 @@ function roomSVG() {
   if (P.lamp) o += `<circle cx="180" cy="368" r="36" fill="none" stroke="${C.orange}" stroke-width="13"/><text x="228" y="364" class="wl">Лампа</text>`;
   if (P.phone) o += `<rect x="168" y="349" width="24" height="38" rx="6" fill="${C.blue}"/><text x="228" y="382" class="wl">Телефон</text>`;
   // вы
-  if (P.me) o += `<ellipse cx="180" cy="220" rx="46" ry="19" fill="${C.blue}"/><circle cx="180" cy="208" r="26" fill="${C.ink}"/><text x="216" y="200" class="wl" style="font-weight:600;fill:#161616">Вы</text>`;
+  if (P.me) o += `<ellipse cx="180" cy="220" rx="46" ry="19" fill="${C.blue}"/><circle cx="180" cy="208" r="26" fill="${C.ink}"/><text x="144" y="206" text-anchor="end" class="wl" style="font-weight:600;fill:#161616">Вы</text>`;
   // точки для выбранного предмета
   if (s.sel) {
     const it = ITEMS.find(i => i.id === s.sel);
