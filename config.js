@@ -2,7 +2,7 @@
 window.GAME_CONFIG = {
   // Счётчик переходов: адрес POST-эндпоинта. Пусто — игра ничего не отправляет.
   // Считаем только сумму по источнику (?src=channel / ?src=team), без IP, cookies и ID.
-  trackUrl: '',
+  trackUrl: 'https://suptop100-top100-helper-bot-01f4.twc1.net/game/hit',
   game: 'studio-1',
   // Ссылка «Вернуться в канал» (пост в канале, вида https://t.me/c/…/…).
   // Пусто — на финале подсказка «закройте окно игры, вы вернётесь к посту».

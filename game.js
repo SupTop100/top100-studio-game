@@ -82,7 +82,7 @@ const LOOK_COL = {
   sweater: { base: C.blue,    dark: '#5F7AD0' },
   shirt:   { base: '#DCE5F7', dark: '#9FB3E3' },
   xmas:    { base: C.green,   dark: '#23804F' },
-  blazer:  { base: C.beige,   dark: '#8E7759' },
+  blazer:  { base: '#7E2433', dark: '#5C1824' },   // бордовый (Лиза 15.12)
   none:    { base: '#E8E4DD', dark: '#CFC9BF' }
 };
 const LAV = {
