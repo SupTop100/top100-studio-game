@@ -7,7 +7,7 @@ const C = NY.C;
 const CFG = window.GAME_CONFIG || {};
 const QS = new URLSearchParams(location.search);
 const SRC = ((QS.get('src') || 'direct').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20)) || 'direct';
-const DEBUG = QS.get('screen'); // ?screen=s1|s1done|s2|s2done|s3|final|finalp — только для проверки картинок, без счётчика
+const DEBUG = QS.get('screen'); // ?screen=s1|s1hint|s1me|s1win|s1done|s2|s2try|s2lav|s2done|s3|final|finalp (&look=, &hero=b) — только для проверки картинок, без счётчика
 
 // ---------- Счётчик: только сумма событий по источнику, без IP, cookies и ID ----------
 const sentEv = {};
@@ -34,10 +34,13 @@ const SP = {
 };
 const ITEMS = [
   { id: 'me', name: 'Вы', spots: {
-    mid:    { ok: true, label: 'в центре', text: 'Вдали от стены свет попадёт на вас, а не на фон.' },
+    mid:    { ok: true, label: 'в центре', text: 'В центре всё работает на вас:' + why([
+      [C.orange, 'от стены за спиной есть запас — тень от лампы упадёт на пол, а не на фон;'],
+      [C.blue, 'не у окна — свет оттуда меняется с каждой тучкой, а вечером его нет. Лампа светит одинаково в любую погоду;'],
+      [C.green, 'не у края — перед вами остаётся место для лампы и штатива с телефоном.']]) },
     wall:   { label: 'у стены', text: 'Вплотную к стене тень от лампы ляжет на фон, и вы с ним сольётесь.' },
-    window: { label: 'у окна', text: 'У окна свет падает сбоку и меняется с каждой тучкой: половина лица уйдёт в тень.' },
-    front:  { label: 'у края', text: 'Здесь место для камеры и света: они встанут перед вами.' } } },
+    window: { label: 'у окна', soft: true, text: 'Лицом к окну снимать можно: свет будет спереди. Но он меняется с каждой тучкой, а вечером его нет. Для уголка на весь январь нужен свет, который не зависит от погоды, — поищите место получше.' },
+    front:  { label: 'у края', text: 'У края перед вами не останется места: лампе и штативу с телефоном нужно встать между вами и краем комнаты.' } } },
   { id: 'lamp', name: 'Лампа', spots: {
     front:  { ok: true, label: 'спереди', text: 'Спереди свет ложится ровно, без резких теней.' },
     side:   { label: 'сбоку', text: 'Свет сбоку уводит половину лица в тень и искажает черты.' },
@@ -54,22 +57,38 @@ const ITEMS = [
     window: { label: 'на окно', text: 'Окно мы зашториваем, и за шторой огоньков не видно.' },
     front:  { label: 'у камеры', text: 'Огоньки у камеры светят в объектив и спорят с вами за внимание.' } } }
 ];
+// Переключатели: true — верное положение (люстра выключена, шторы закрыты). Можно переключать туда и обратно
 const TOGS = [
-  { id: 'chand', name: 'Люстра', text: 'Люстра выключена: свет сверху клал тени под глаза и нос.' },
-  { id: 'curt',  name: 'Шторы',  text: 'Окно зашторено: свет из него меняется с каждой тучкой.' }
+  { id: 'chand', name: 'Люстра', st: ['вкл', 'выкл'],
+    ok: 'Люстра выключена: свет сверху клал тени под глаза и нос.',
+    no: 'Люстра снова включена: свет сверху кладёт тени под глаза и нос, и лицо выглядит уставшим.' },
+  { id: 'curt', name: 'Шторы', st: ['открыты', 'закрыты'],
+    ok: 'Шторы закрыты: свет из окна меняется с каждой тучкой, а лампа светит ровно всегда.',
+    no: 'Шторы открыты: свет из окна падает сбоку и меняется с каждой тучкой — то ярче, то темнее.' }
 ];
+function why(rows) {
+  return '<ul class="why">' + rows.map(([c, t]) => `<li><i style="background:${c}"></i><span>${t}</span></li>`).join('') + '</ul>';
+}
 
 // ---------- Данные экрана 2: вы в кадре (240×420) ----------
-const CLOTHES = [
-  { id: 'sweater', name: 'Однотонный свитер', ok: true, text: '<b>Отлично!</b> Спокойно и уютно.' },
-  { id: 'shirt',   name: 'Рубашка',           ok: true, text: '<b>Отлично!</b> Классика для эксперта.' },
-  { id: 'xmas',    name: 'Новогодний свитер', ok: true, text: '<b>Празднично!</b> Для новогодних роликов — самое то.' },
-  { id: 'none',    name: 'Без одежды',        ok: false, text: '<b>Не в этот раз 🙂</b> Зритель запомнит не мысль, а торс. Выберите, во что одеться.' }
+// Образы: верного и неверного нет, это примерка (Лиза 15.12)
+const LOOKS = [
+  { id: 'sweater', name: 'Однотонный свитер', text: 'Спокойно и уютно: ничего не отвлекает от лица.' },
+  { id: 'shirt',   name: 'Рубашка с узором',  text: 'Деловой стиль, а мягкий узор не спорит с лицом.' },
+  { id: 'xmas',    name: 'Новогодний свитер', text: 'Празднично: для новогодних роликов самое то.' },
+  { id: 'blazer',  name: 'Пиджак и футболка', text: 'Собранно и современно: для экспертных роликов.' }
 ];
+const LOOK_COL = {
+  sweater: { base: C.blue,    dark: '#5F7AD0' },
+  shirt:   { base: '#DCE5F7', dark: '#9FB3E3' },
+  xmas:    { base: C.green,   dark: '#23804F' },
+  blazer:  { base: C.beige,   dark: '#8E7759' },
+  none:    { base: '#E8E4DD', dark: '#CFC9BF' }
+};
 const LAV = {
   collar: { x: 120, y: 216, ok: true, label: 'у ворота', text: 'Близко ко рту: голос заметно громче шума вокруг.' },
-  belt:   { x: 120, y: 392, label: 'на поясе', text: 'На поясе далеко ото рта: голос тише, а шум прежний.' },
-  sleeve: { x: 46,  y: 322, label: 'на рукаве', text: 'Руки двигаются: микрофон будет шуршать и гулять — то ближе ко рту, то дальше.' },
+  belt:   { x: 120, y: 400, label: 'на поясе', text: 'На поясе далеко ото рта: голос тише, а шум прежний.' },
+  sleeve: { x: 40,  y: 318, label: 'на рукаве', text: 'Руки двигаются: микрофон будет шуршать и гулять — то ближе ко рту, то дальше.' },
   cam:    { x: 200, y: 52,  label: 'у телефона', text: 'Телефон стоит далеко: голос тише, а шум прежний. Петличку цепляем на себя.' }
 };
 
@@ -90,7 +109,7 @@ let S;
 function reset(hero) {
   S = { screen: 'start', hero: hero || 'a', mistakes: 0,
     s1: { placed: {}, tog: {}, tries: {}, sel: null, msg: null },
-    s2: { clothes: null, lav: false, tries: 0, triedNone: false, msg: null },
+    s2: { look: null, clothes: null, lav: false, tries: 0, msg: null },
     s3: { picked: {}, tries: 0, msg: null } };
 }
 reset();
@@ -103,15 +122,17 @@ function topGarland() {
 function header(pill) {
   return `${topGarland()}<div class="top"><img src="logo.svg" alt="TOP100"><div class="pill"><i></i>${pill}</div></div>`;
 }
-function icon(id) {
+function icon(id, on) {
   const st = 'stroke-linecap="round" stroke-linejoin="round"';
   switch (id) {
     case 'me': return `<svg viewBox="0 0 40 40"><circle cx="20" cy="14" r="8" fill="${C.ink}"/><path d="M6 36 C6 26 13 22 20 22 C27 22 34 26 34 36Z" fill="${C.blue}"/></svg>`;
     case 'lamp': return `<svg viewBox="0 0 40 40"><circle cx="20" cy="17" r="11" fill="none" stroke="${C.orange}" stroke-width="5"/><rect x="18.5" y="28" width="3" height="9" fill="${C.ink}"/></svg>`;
     case 'phone': return `<svg viewBox="0 0 40 40"><rect x="13" y="5" width="14" height="22" rx="3" fill="${C.blue}"/><path d="M20 27 L20 31 M20 31 L12 38 M20 31 L28 38 M20 31 L20 38" stroke="${C.ink}" stroke-width="2.5" ${st} fill="none"/></svg>`;
     case 'garland': return `<svg viewBox="0 0 40 40"><path d="M3 12 Q20 26 37 12" fill="none" stroke="${C.ink}" stroke-width="2"/><circle cx="10" cy="20" r="4" fill="${C.orange}"/><circle cx="20" cy="24" r="4" fill="${C.green}"/><circle cx="30" cy="20" r="4" fill="${C.blue}"/></svg>`;
-    case 'chand': return `<svg viewBox="0 0 40 40"><g stroke="${C.beige}" stroke-width="3" ${st} fill="none"><line x1="20" y1="5" x2="20" y2="15"/><path d="M8 19 Q20 29 32 19"/><line x1="8" y1="19" x2="8" y2="26"/><line x1="20" y1="24" x2="20" y2="31"/><line x1="32" y1="19" x2="32" y2="26"/></g><line x1="7" y1="7" x2="33" y2="33" stroke="${C.orange}" stroke-width="3" ${st}/></svg>`;
-    case 'curt': return `<svg viewBox="0 0 40 40"><rect x="6" y="6" width="28" height="28" rx="3" fill="#BFD3F5"/><path d="M6 6 L18 6 Q14 20 17 34 L6 34Z M34 6 L22 6 Q26 20 23 34 L34 34Z" fill="${C.beige}"/></svg>`;
+    case 'chand': return `<svg viewBox="0 0 40 40"><g stroke="${C.beige}" stroke-width="3" ${st} fill="none"><line x1="20" y1="5" x2="20" y2="15"/><path d="M8 19 Q20 29 32 19"/><line x1="8" y1="19" x2="8" y2="26"/><line x1="20" y1="24" x2="20" y2="31"/><line x1="32" y1="19" x2="32" y2="26"/></g>${on ? `<line x1="7" y1="7" x2="33" y2="33" stroke="${C.orange}" stroke-width="3" ${st}/>` : `<circle cx="20" cy="24" r="15" fill="#FFE7A3" opacity=".6"/>`}</svg>`;
+    case 'curt': return on
+      ? `<svg viewBox="0 0 40 40"><rect x="6" y="6" width="28" height="28" rx="3" fill="#BFD3F5"/><path d="M6 6 L20.5 6 Q18 20 20.5 34 L6 34Z M34 6 L19.5 6 Q22 20 19.5 34 L34 34Z" fill="${C.beige}"/></svg>`
+      : `<svg viewBox="0 0 40 40"><rect x="6" y="6" width="28" height="28" rx="3" fill="#BFD3F5"/><path d="M6 6 L11 6 Q9 20 11 34 L6 34Z M34 6 L29 6 Q31 20 29 34 L34 34Z" fill="${C.beige}"/></svg>`;
   }
   return '';
 }
@@ -134,14 +155,14 @@ function roomSVG() {
   o += `<g class="tog" data-a="tog" data-id="curt"><rect x="0" y="188" width="14" height="116" fill="#BFD3F5"/>`;
   if (T.curt) o += `<path d="M10 186 L24 186 Q20 216 24 246 Q20 276 24 306 L10 306Z" fill="${C.beige}"/>`;
   else o += `<path d="M10 182 L22 182 Q19 190 22 198 L10 198Z M10 294 L22 294 Q19 302 22 310 L10 310Z" fill="${C.beige}"/>`;
-  o += `<rect x="12" y="170" width="60" height="150" fill="transparent"/><text x="20" y="178" class="wl">Окно</text></g>`;
+  o += `<rect x="12" y="170" width="60" height="150" fill="transparent"/><text x="20" y="178" class="wl">Шторы: ${T.curt ? 'закрыты' : 'открыты'}</text></g>`;
   // ёлка и подарок
   o += `<g transform="translate(284 50)">${NY.tree(62)}</g><g transform="translate(260 92)">${NY.gift(28)}</g>`;
   // люстра
   o += `<g class="tog" data-a="tog" data-id="chand" transform="translate(262 156)"><circle r="40" fill="transparent"/><circle r="22" fill="#fff"/>`;
   o += `<g stroke="${C.beige}" stroke-width="4" stroke-linecap="round" fill="none"><line x1="0" y1="-14" x2="0" y2="-3"/><path d="M-13 2 Q0 12 13 2"/><line x1="-13" y1="2" x2="-13" y2="9"/><line x1="0" y1="7" x2="0" y2="13"/><line x1="13" y1="2" x2="13" y2="9"/></g>`;
   if (T.chand) o += `<line x1="-24" y1="-24" x2="24" y2="24" stroke="${C.orange}" stroke-width="5" stroke-linecap="round"/>`;
-  o += `<text x="0" y="40" text-anchor="middle" class="wl">${T.chand ? 'выключена' : 'Люстра'}</text></g>`;
+  o += `<text x="0" y="40" text-anchor="middle" class="wl">Люстра · ${T.chand ? 'выкл' : 'вкл'}</text></g>`;
   // гирлянда на стене-фоне
   if (P.garland) {
     o += `<path d="M16 34 Q62 46 108 34 Q154 46 200 34 Q246 46 292 34 Q320 42 344 34" fill="none" stroke="${C.ink}" stroke-width="2"/>`;
@@ -167,18 +188,31 @@ function roomSVG() {
   return o + '</svg>';
 }
 
-function clothesSVG(id) {
+function outfitSVG(id) {
+  const L = LOOK_COL[id] || LOOK_COL.none;
   const torso = 'M28 420 L28 270 C28 222 66 200 104 196 L136 196 C174 200 212 222 212 270 L212 420 Z';
+  const arms = ['M50 240 C32 276 30 322 44 352 C56 372 84 372 106 364', 'M190 240 C208 276 210 322 196 352 C184 372 156 372 134 364'];
+  let fill = L.base, o = '';
+  if (id === 'shirt') {
+    fill = 'url(#pt-shirt)';
+    o += `<defs><pattern id="pt-shirt" width="14" height="14" patternUnits="userSpaceOnUse"><rect width="14" height="14" fill="${L.base}"/><circle cx="3.5" cy="3.5" r="1.5" fill="${L.dark}"/><circle cx="10.5" cy="10.5" r="1.5" fill="${L.dark}"/></pattern></defs>`;
+  }
+  o += `<path d="${torso}" fill="${fill}" stroke="${L.dark}" stroke-width="2"${id ? '' : ' stroke-dasharray="6 6"'}/>`;
   switch (id) {
-    case 'sweater': return `<path d="${torso}" fill="${C.blue}"/><path d="M98 196 Q120 220 142 196" stroke="#5F7AD0" stroke-width="11" fill="none"/><path d="M60 300 L60 420 M180 300 L180 420" stroke="#6A84DB" stroke-width="3"/>`;
-    case 'shirt': return `<path d="${torso}" fill="#fff" stroke="#E2DED7" stroke-width="2"/><line x1="120" y1="222" x2="120" y2="420" stroke="#E2DED7" stroke-width="2"/><circle cx="126" cy="262" r="3" fill="#D5D0C8"/><circle cx="126" cy="300" r="3" fill="#D5D0C8"/><circle cx="126" cy="338" r="3" fill="#D5D0C8"/><path d="M103 194 L120 224 L96 232 Z M137 194 L120 224 L144 232 Z" fill="#fff" stroke="#D5D0C8" stroke-width="2" stroke-linejoin="round"/>`;
+    case 'sweater': o += `<path d="M98 196 Q120 220 142 196" stroke="${L.dark}" stroke-width="11" fill="none"/>`; break;
+    case 'shirt': o += `<line x1="120" y1="222" x2="120" y2="420" stroke="${L.dark}" stroke-width="2"/><circle cx="126" cy="262" r="3" fill="#fff"/><circle cx="126" cy="300" r="3" fill="#fff"/><circle cx="126" cy="338" r="3" fill="#fff"/><path d="M103 194 L120 224 L96 232 Z M137 194 L120 224 L144 232 Z" fill="${fill}" stroke="${L.dark}" stroke-width="2" stroke-linejoin="round"/>`; break;
     case 'xmas': {
       let f = '';
-      for (const x of [58, 104, 150, 196]) f += `<g transform="translate(${x - 14} 276) scale(.28)">${NY.flakeBody('#fff')}</g>`;
-      return `<path d="${torso}" fill="${C.green}"/><path d="M98 196 Q120 220 142 196" stroke="#23804F" stroke-width="11" fill="none"/><rect x="28" y="266" width="184" height="44" fill="#2B9161"/>${f}<rect x="28" y="318" width="184" height="10" fill="${C.orange}"/>`;
+      for (const x of [76, 120, 164]) f += `<g transform="translate(${x - 14} 274) scale(.28)">${NY.flakeBody('#fff')}</g>`;
+      o += `<path d="M98 196 Q120 220 142 196" stroke="${L.dark}" stroke-width="11" fill="none"/><rect x="29" y="264" width="182" height="44" fill="#2B9161"/>${f}<rect x="29" y="316" width="182" height="10" fill="${C.orange}"/>`;
+      break;
     }
+    case 'blazer': o += `<path d="M100 197 L140 197 L126 312 L114 312 Z" fill="#fff"/><path d="M100 197 L86 256 L116 314 M140 197 L154 256 L124 314" stroke="${L.dark}" stroke-width="3" fill="none" stroke-linejoin="round"/><circle cx="120" cy="334" r="4" fill="${L.dark}"/>`; break;
+    default: o += `<text x="120" y="300" text-anchor="middle" style="font:500 15px Inter,sans-serif;fill:#9a968f">примерьте образ</text>`;
   }
-  return `<path d="${torso}" fill="#E8E4DD" stroke="#CFC9BF" stroke-width="2" stroke-dasharray="6 6"/><text x="120" y="330" text-anchor="middle" style="font:500 15px Inter,sans-serif;fill:#9a968f">во что одеться?</text>`;
+  // руки: контур и заливка поверх корпуса
+  o += `<g fill="none" stroke-linecap="round">${arms.map(a => `<path d="${a}" stroke="${L.dark}" stroke-width="34"/>`).join('')}${arms.map(a => `<path d="${a}" stroke="${fill}" stroke-width="30"/>`).join('')}</g>`;
+  return o;
 }
 
 function personSVG(hero, clothes, lav) {
@@ -186,7 +220,8 @@ function personSVG(hero, clothes, lav) {
   let o = '';
   if (hero === 'a') o += `<path d="M72 118 C68 70 94 54 120 54 C146 54 172 70 168 118 L176 214 C156 228 84 228 64 214 Z" fill="${hair}"/>`;
   o += `<rect x="106" y="158" width="28" height="44" rx="10" fill="${skin}"/>`;
-  o += clothesSVG(clothes);
+  o += outfitSVG(clothes);
+  o += `<ellipse cx="109" cy="364" rx="14" ry="12" fill="${skin}"/><ellipse cx="131" cy="364" rx="14" ry="12" fill="${skin}"/><path d="M121 356 L121 372" stroke="#D9A887" stroke-width="1.5" stroke-linecap="round"/>`;
   o += `<ellipse cx="82" cy="124" rx="6" ry="10" fill="${skin}"/><ellipse cx="158" cy="124" rx="6" ry="10" fill="${skin}"/><ellipse cx="120" cy="120" rx="38" ry="46" fill="${skin}"/>`;
   o += `<circle cx="105" cy="122" r="4.2" fill="${C.ink}"/><circle cx="135" cy="122" r="4.2" fill="${C.ink}"/><circle cx="106.6" cy="120.4" r="1.4" fill="#fff"/><circle cx="136.6" cy="120.4" r="1.4" fill="#fff"/>`;
   o += `<path d="M97 110 Q105 105 113 109 M127 109 Q135 105 143 110" stroke="${hair}" stroke-width="3" fill="none" stroke-linecap="round"/>`;
@@ -204,13 +239,13 @@ function frameSVG() {
   o += `<rect width="240" height="420" fill="#F3EEE6"/>`;
   o += `<g transform="translate(0 2) scale(.62)">${NY.garland(388, 52, { spans: 2, sag: 9, top: 8, per: 6, hookSize: 14 })}</g>`;
   o += `<g transform="translate(176 150)">${NY.tree(60)}</g>`;
-  o += personSVG(S.hero, s.clothes, s.lav);
+  o += personSVG(S.hero, s.clothes || s.look, s.lav);
   if (s.clothes && !s.lav) {
     const hint = s.tries >= 3;
     for (const [id, p] of Object.entries(LAV)) {
       o += `<g class="spot${hint && p.ok ? ' hint' : ''}" data-a="lav" data-id="${id}"><circle class="r" cx="${p.x}" cy="${p.y}" r="17"/><circle cx="${p.x}" cy="${p.y}" r="28" fill="transparent"/>`;
-      const ly = id === 'belt' ? p.y - 24 : p.y + 32;
-      o += `<text x="${p.x}" y="${ly}" text-anchor="middle" style="paint-order:stroke;stroke:#F3EEE6;stroke-width:4px">${hint && p.ok ? 'сюда' : p.label}</text></g>`;
+      const [lx, ly, an] = id === 'belt' ? [p.x + 22, p.y + 5, 'start'] : [p.x, p.y + 32, 'middle'];
+      o += `<text x="${lx}" y="${ly}" text-anchor="${an}" style="paint-order:stroke;stroke:#F3EEE6;stroke-width:4px">${hint && p.ok ? 'сюда' : p.label}</text></g>`;
     }
   }
   return o + '</svg>';
@@ -232,7 +267,7 @@ function viewStart() {
   <div class="card start"><div class="step">Игра · 3 шага · 2 минуты</div>
    <h1>Студия за минуту</h1>
    <p class="lead">Соберите домашнюю студию по правилам из уроков: свет, кадр и звук. Ошиблись — подскажем, почему не так.</p>
-   <div class="steps3"><div><b style="background:${C.orange}">1</b>Расставить комнату</div><div><b style="background:${C.blue}">2</b>Одеться и прицепить микрофон</div><div><b style="background:${C.green}">3</b>Подготовиться к записи</div></div>
+   <div class="steps3"><div><b style="background:${C.orange}">1</b>Расставить комнату</div><div><b style="background:${C.blue}">2</b>Подобрать образ и прицепить петличку</div><div><b style="background:${C.green}">3</b>Подготовиться к записи</div></div>
    <p class="lead" style="margin-top:16px;color:#161616;font-weight:500">Кто будет в кадре? Нажмите, чтобы начать</p>
    <div class="heroes">${heroCard('a')}${heroCard('b')}</div>
   </div>`;
@@ -247,8 +282,8 @@ function viewS1() {
     if (!isDone) for (let k = 0; k < 3; k++) dots += `<i class="${k < t ? 'x' : ''}"></i>`;
     tray += `<button class="chip${isDone ? ' done' : ''}${s.sel === it.id ? ' sel' : ''}" data-a="item" data-id="${it.id}">${icon(it.id)}${it.name}<span class="tries">${dots}</span></button>`;
   }
-  for (const tg of TOGS) tray += `<button class="chip${s.tog[tg.id] ? ' done' : ''}" data-a="tog" data-id="${tg.id}">${icon(tg.id)}${tg.name}<span class="tries"></span></button>`;
-  const m = s.msg || { k: 'info', t: 'Нажмите на предмет внизу, затем — куда его поставить. Люстру и шторы просто нажмите. На каждый предмет три попытки, потом подскажем.' };
+  for (const tg of TOGS) { const on = !!s.tog[tg.id]; tray += `<button class="chip${on ? ' done' : ''}" data-a="tog" data-id="${tg.id}">${icon(tg.id, on)}${tg.name}<span class="st">${tg.st[on ? 1 : 0]}</span></button>`; }
+  const m = s.msg || { k: 'info', t: 'Нажмите на предмет внизу, затем — куда его поставить. Люстру и шторы переключайте нажатием. На каждый предмет три попытки, потом подскажем.' };
   return `${header('Шаг 1 из 3')}
   <div class="scr"><div class="step">Комната · вид сверху</div><h1>Расставьте студию</h1></div>
   <div class="stage">${roomSVG()}</div>
@@ -259,18 +294,14 @@ function viewS1() {
 function viewS2() {
   const s = S.s2;
   let opts = '';
-  if (!s.clothes) for (const c of CLOTHES) {
-    const ic = c.id === 'none'
-      ? `<svg viewBox="0 0 40 40"><path d="M20 9 C20 5 25 5 25 9 C25 12 20 12 20 15 L5 28 L35 28 L20 15" fill="none" stroke="${C.ink}" stroke-width="2.4" stroke-linejoin="round"/></svg>`
-      : `<svg viewBox="40 190 160 120"><g>${clothesSVG(c.id)}</g></svg>`;
-    opts += `<button class="opt${s.triedNone && c.id === 'none' ? ' bad' : ''}" data-a="cloth" data-id="${c.id}">${ic}${c.name}</button>`;
-  }
-  const m = s.msg || { k: 'info', t: 'Сначала выберите, во что одеться. Потом прицепим петличку.' };
+  if (!s.clothes) for (const c of LOOKS) opts += `<button class="opt${s.look === c.id ? ' on' : ''}" data-a="look" data-id="${c.id}"><svg viewBox="20 186 200 150">${outfitSVG(c.id).replace(/pt-shirt/g, 'pt-shirt-i')}</svg>${c.name}</button>`;
+  const m = s.msg || { k: 'info', t: 'Нажимайте на образы — примерьте, как они смотрятся в кадре. Определились — нажмите «Выбрать».' };
+  const pick = s.clothes ? '' : `<div class="opts">${opts}</div>` + (s.look ? `<button class="next" data-a="choose">Выбрать этот образ</button>` : '');
   return `${header('Шаг 2 из 3')}
-  <div class="scr"><div class="step">Вы в кадре · вид с телефона</div><h1>${s.lav ? 'Кадр готов!' : s.clothes ? 'Куда прицепить петличку?' : 'Во что одеться?'}</h1></div>
+  <div class="scr"><div class="step">Вы в кадре · вид с телефона</div><h1>${s.lav ? 'Кадр готов!' : s.clothes ? 'Куда прицепить петличку?' : 'Примерьте образ'}</h1></div>
   <div class="phone"><span class="rec">● REC</span><div class="scrn">${frameSVG()}</div></div>
   ${msgHTML(m)}
-  ${s.lav ? `<button class="next green" data-a="go" data-id="s3">Последний шаг →</button>` : (s.clothes ? '' : `<div class="opts">${opts}</div>`)}`;
+  ${s.lav ? `<button class="next green" data-a="go" data-id="s3">Последний шаг →</button>` : pick}`;
 }
 
 function viewS3() {
@@ -312,7 +343,7 @@ function viewFinal() {
     ? `<div class="bonus"><b>Бонус для отличников</b><p>Поздравляем — ни одной ошибки! Ещё приём из урока «Свет»: светлая стена рядом — бесплатный софтбокс. Чем больше светящая поверхность, тем мягче тени: направьте небольшую лампу на стену или лист ватмана, и отражённый свет мягко подсветит лицо.</p></div>`
     : `<div class="locked">🔒 <b>Бонус-факт</b> открывается тем, кто пройдёт без ошибок. Теперь вы знаете все «почему» — попробуете ещё раз?</div>`}
   <div class="home"><h2>Сделайте так дома — один&nbsp;раз</h2><ul>${home}</ul></div>
-  <div class="cta">Понравилось? Поставьте 🔥 под постом в канале, а в комментариях напишите, какой шаг был самым сложным.</div>
+  <div class="cta">Понравилось? Поделитесь реакцией под постом в канале: кое-кто старается делать наш совместный путь интересным.</div>
   ${back}
   <button class="ghost" data-a="again">Сыграть ещё раз</button>
   <p class="note">Игра по гайду TOP100 по съёмке. ${CFG.trackUrl ? 'Мы ничего не сохраняем о вас — только считаем, сколько раз игру открыли и прошли.' : 'Мы ничего не сохраняем о вас.'}</p>`;
@@ -339,6 +370,8 @@ function onSpot(spot) {
   if (sp.ok) {
     s.placed[it.id] = spot; s.sel = null;
     s.msg = { k: 'ok', t: '<b>Верно!</b> ' + sp.text + (s1Done() ? ' <b>Студия расставлена.</b>' : '') };
+  } else if (sp.soft) {
+    s.msg = { k: 'info', t: '<b>Можно, но…</b> ' + sp.text };
   } else {
     S.mistakes++;
     const n = s.tries[it.id] = (s.tries[it.id] || 0) + 1;
@@ -348,15 +381,22 @@ function onSpot(spot) {
   }
 }
 function onTog(id) {
-  const s = S.s1;
-  if (s.tog[id]) return;
-  s.tog[id] = true; s.sel = null;
-  s.msg = { k: 'ok', t: '<b>Верно!</b> ' + TOGS.find(t => t.id === id).text + (s1Done() ? ' <b>Студия расставлена.</b>' : '') };
+  const s = S.s1, tg = TOGS.find(t => t.id === id);
+  s.tog[id] = !s.tog[id]; s.sel = null;
+  s.msg = s.tog[id]
+    ? { k: 'ok', t: '<b>Верно!</b> ' + tg.ok + (s1Done() ? ' <b>Студия расставлена.</b>' : '') }
+    : { k: 'no', t: '<b>Так хуже:</b> ' + tg.no, shake: true };
 }
-function onCloth(id) {
-  const s = S.s2, c = CLOTHES.find(x => x.id === id);
-  if (c.ok) { s.clothes = id; s.msg = { k: 'ok', t: c.text + ' Теперь нажмите, куда прицепить петличку.' }; }
-  else { S.mistakes++; s.triedNone = true; s.msg = { k: 'no', t: c.text, shake: true }; }
+function onLook(id) {
+  const s = S.s2, c = LOOKS.find(x => x.id === id);
+  s.look = id;
+  s.msg = { k: 'info', t: `<b>${c.name}.</b> ${c.text} Примерьте другие или нажмите «Выбрать».` };
+}
+function onChoose() {
+  const s = S.s2;
+  if (!s.look) return;
+  s.clothes = s.look;
+  s.msg = { k: 'ok', t: '<b>Отличный выбор!</b> Теперь нажмите, куда прицепить петличку.' };
 }
 function onLav(id) {
   const s = S.s2, p = LAV[id];
@@ -415,7 +455,8 @@ app.addEventListener('click', e => {
   if (a === 'item') onItem(id);
   else if (a === 'spot') onSpot(id);
   else if (a === 'tog') onTog(id);
-  else if (a === 'cloth') onCloth(id);
+  else if (a === 'look') onLook(id);
+  else if (a === 'choose') onChoose();
   else if (a === 'lav') onLav(id);
   else if (a === 'prep') onPrep(+id);
   else if (a === 'go') return go(id);
@@ -430,9 +471,12 @@ if (DEBUG) {
   if (QS.get('hero')) S.hero = QS.get('hero');
   if (DEBUG === 's1') { S.screen = 's1'; S.s1.placed.me = 'mid'; S.s1.sel = 'lamp'; S.s1.tries.lamp = 1; S.s1.msg = { k: 'no', t: '<b>Почему не так:</b> ' + ITEMS[1].spots.side.text }; }
   if (DEBUG === 's1hint') { S.screen = 's1'; S.s1.sel = 'me'; S.s1.tries.me = 3; S.s1.msg = { k: 'hint', t: '<b>Почему не так:</b> ' + ITEMS[0].spots.window.text + '<br><b>Подсказка:</b> правильное место подсвечено зелёным.' }; }
-  if (DEBUG === 's1done') { S.screen = 's1'; solve1(); S.s1.msg = { k: 'ok', t: '<b>Верно!</b> ' + TOGS[0].text + ' <b>Студия расставлена.</b>' }; }
+  if (DEBUG === 's1done') { S.screen = 's1'; solve1(); S.s1.msg = { k: 'ok', t: '<b>Верно!</b> ' + TOGS[0].ok + ' <b>Студия расставлена.</b>' }; }
+  if (DEBUG === 's1me') { S.screen = 's1'; S.s1.placed.me = 'mid'; S.s1.tog.chand = true; S.s1.msg = { k: 'ok', t: '<b>Верно!</b> ' + ITEMS[0].spots.mid.text }; }
+  if (DEBUG === 's1win') { S.screen = 's1'; S.s1.sel = 'me'; S.s1.msg = { k: 'info', t: '<b>Можно, но…</b> ' + ITEMS[0].spots.window.text }; }
   if (DEBUG === 's2') { S.screen = 's2'; }
-  if (DEBUG === 's2lav') { S.screen = 's2'; S.s2.clothes = 'shirt'; S.s2.msg = { k: 'ok', t: CLOTHES[1].text + ' Теперь нажмите, куда прицепить петличку.' }; }
+  if (DEBUG === 's2try') { S.screen = 's2'; onLook(QS.get('look') || 'shirt'); }
+  if (DEBUG === 's2lav') { S.screen = 's2'; S.s2.look = S.s2.clothes = QS.get('look') || 'shirt'; S.s2.msg = { k: 'ok', t: '<b>Отличный выбор!</b> Теперь нажмите, куда прицепить петличку.' }; }
   if (DEBUG === 's2done') { S.screen = 's2'; solve2(); S.s2.msg = { k: 'ok', t: '<b>Верно!</b> ' + LAV.collar.text + ' <b>Кадр готов.</b>' }; }
   if (DEBUG === 's3') { S.screen = 's3'; S.s3.picked = { 0: true, 1: true }; S.s3.tries = 1; S.s3.msg = { k: 'no', t: '<b>Почему не так:</b> ' + PREP[1].why }; }
   if (DEBUG === 'final') { S.screen = 'final'; S.mistakes = 3; }
